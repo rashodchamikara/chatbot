@@ -240,6 +240,17 @@ class WhatsAppWebhookController extends Controller
                     ]
                 );
 
+        // Persist business-app replies before dispatching ordinary queued work.
+        // The job repeats this idempotently as a fallback.
+        if ($event->status !== 'processed') {
+            try {
+                app(\App\Services\Omnichannel\WhatsApp\WhatsAppBusinessEchoService::class)->handle($payload);
+            } catch (\Throwable $exception) {
+                report($exception);
+                // The queued webhook job retries failed echo processing.
+            }
+        }
+
         /*
          * Duplicate Meta requests shouldn't create
          * duplicate processing jobs after success.
@@ -336,6 +347,10 @@ class WhatsAppWebhookController extends Controller
                 $value =
                     $change['value']
                     ?? [];
+
+                if (isset($value['message_echoes'][0]['id'])) {
+                    return trim((string) $value['message_echoes'][0]['id']);
+                }
 
                 if (
                     isset(

@@ -236,6 +236,25 @@ class WhatsAppConnectionController extends Controller
             );
     }
 
+    public function takeoverSettings(Request $request, ChannelConnection $channelConnection): RedirectResponse
+    {
+        $this->authorizeConnectionAccess($request, $channelConnection);
+        $this->assertWhatsApp($channelConnection);
+        abort_unless($request->user()->isSuperAdmin() || $request->user()->isTenantAdmin(), 403);
+        $validated = $request->validate([
+            'human_takeover_enabled' => ['required', 'boolean'],
+            'human_takeover_minutes' => ['required', 'integer', 'min:1', 'max:1440'],
+        ]);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($channelConnection, $validated): void {
+            $connection = ChannelConnection::query()->lockForUpdate()->findOrFail($channelConnection->id);
+            $settings = $connection->settings ?? [];
+            $settings['human_takeover_enabled'] = (bool) $validated['human_takeover_enabled'];
+            $settings['human_takeover_minutes'] = (int) $validated['human_takeover_minutes'];
+            $connection->forceFill(['settings' => $settings])->save();
+        });
+        return back()->with('success', 'Human takeover settings saved. Existing pauses are unchanged.');
+    }
+
     public function health(
         Request $request,
         ChannelConnection $channelConnection,

@@ -92,7 +92,7 @@ class WhatsAppAdapter implements ChannelAdapter
             }
 
             foreach (($entry['changes'] ?? []) as $change) {
-                if (!is_array($change) || ($change['field'] ?? null) !== 'messages') {
+                if (!is_array($change) || !in_array($change['field'] ?? null, ['messages', 'smb_message_echoes'], true)) {
                     continue;
                 }
 
@@ -120,7 +120,8 @@ class WhatsAppAdapter implements ChannelAdapter
                         : []
                 );
 
-                $messages = $value['messages'] ?? [];
+                $isEcho = $change['field'] === 'smb_message_echoes';
+                $messages = $value[$isEcho ? 'message_echoes' : 'messages'] ?? [];
 
                 if (!is_array($messages)) {
                     continue;
@@ -137,6 +138,7 @@ class WhatsAppAdapter implements ChannelAdapter
                         phoneNumberId: $phoneNumberId,
                         providerMessage: $providerMessage,
                         contactsByWaId: $contactsByWaId,
+                        isEcho: $isEcho,
                     );
 
                     if ($messageData !== null) {
@@ -275,10 +277,11 @@ class WhatsAppAdapter implements ChannelAdapter
         string $phoneNumberId,
         array $providerMessage,
         array $contactsByWaId,
+        bool $isEcho = false,
     ): ?InboundMessageData {
         $from = $this->normalizeRecipient(
-            isset($providerMessage['from'])
-                ? (string) $providerMessage['from']
+            isset($providerMessage[$isEcho ? 'to' : 'from'])
+                ? (string) $providerMessage[$isEcho ? 'to' : 'from']
                 : null
         );
 
@@ -298,6 +301,10 @@ class WhatsAppAdapter implements ChannelAdapter
             $type = 'text';
         }
 
+        // Edits/deletions are not new manual replies.
+        if ($isEcho && in_array($type, ['edit', 'revoke'], true)) {
+            return null;
+        }
         $contact = $contactsByWaId[$from] ?? [];
 
         $contactName = trim(
@@ -333,6 +340,7 @@ class WhatsAppAdapter implements ChannelAdapter
             metadata: array_merge(
                 [
                     'channel' => 'whatsapp',
+                    'source' => $isEcho ? 'whatsapp_business_app' : 'whatsapp_inbound',
                     'provider' => 'meta',
                     'waba_id' => $wabaId !== '' ? $wabaId : null,
                     'phone_number_id' => $phoneNumberId !== '' ? $phoneNumberId : null,
@@ -344,6 +352,7 @@ class WhatsAppAdapter implements ChannelAdapter
                 ],
                 $contentMetadata,
             ),
+            isBusinessAppEcho: $isEcho,
         );
     }
 

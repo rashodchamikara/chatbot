@@ -226,7 +226,7 @@
 
                                     <td class="px-5 py-4 align-middle">
                                         <span class="inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 {{ $modeClasses }}">
-                                            {{ $modeLabel }}
+                                            {{ $conversation->mode === 'ai' && $conversation->ai_paused_until?->isFuture() ? 'AI paused' : $modeLabel }}
                                         </span>
                                     </td>
 
@@ -309,7 +309,7 @@
                                 </div>
 
                                 <span class="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold {{ $modeClasses }}">
-                                    {{ $modeLabel }}
+                                    {{ $conversation->mode === 'ai' && $conversation->ai_paused_until?->isFuture() ? 'AI paused' : $modeLabel }}
                                 </span>
                             </div>
 

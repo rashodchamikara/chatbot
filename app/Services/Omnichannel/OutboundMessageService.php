@@ -151,11 +151,6 @@ class OutboundMessageService
             }
         );
 
-        $this->broadcastMessageChange(
-            message: $message,
-            changeType: 'created'
-        );
-
         $outbound = new OutboundMessageData(
             tenantId: (int) $conversation->tenant_id,
             conversationId: (int) $conversation->id,
@@ -175,9 +170,24 @@ class OutboundMessageService
             replyToExternalId: $replyToExternalId,
         );
 
+        $deferCreatedBroadcast = $connection->type === 'whatsapp' && ($isAiGenerated || $senderType === 'ai');
+        if (!$deferCreatedBroadcast) {
+            $this->broadcastMessageChange($message, 'created');
+        }
+
         try {
             $adapter = $this->channelManager
                 ->forConnection($connection);
+
+            if ($connection->type === 'whatsapp' && ($isAiGenerated || $senderType === 'ai')) {
+                $conversation->refresh();
+                $replyId = (int) ($metadata['in_reply_to_message_id'] ?? 0);
+                $inbound = $replyId ? Message::query()->where('conversation_id', $conversation->id)->find($replyId) : null;
+                if ($conversation->blocksAutomaticReply($inbound)) {
+                    $message->forceFill(['status' => 'cancelled', 'error_message' => 'AI reply suppressed by human takeover.'])->save();
+                    return $message;
+                }
+            }
 
             $result = $adapter->send(
                 $connection,
@@ -283,6 +293,9 @@ class OutboundMessageService
             }
         );
 
+        if ($deferCreatedBroadcast) {
+            $this->broadcastMessageChange($message, 'created');
+        }
         $this->broadcastMessageChange(
             message: $message,
             changeType: 'status_updated'
