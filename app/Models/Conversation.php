@@ -59,6 +59,8 @@ class Conversation extends Model
         /*
          * Existing live-chat dates.
          */
+        'ai_paused_until' => 'datetime',
+        'last_human_message_at' => 'datetime',
         'live_requested_at' => 'datetime',
         'live_started_at' => 'datetime',
         'live_ended_at' => 'datetime',
@@ -81,6 +83,22 @@ class Conversation extends Model
     | Existing website relationships
     |--------------------------------------------------------------------------
     */
+
+    // Keep the cutoff after expiration: old queued messages must never be replayed.
+    public function blocksAutomaticReply(?Message $inbound = null): bool
+    {
+        if ($this->mode !== 'ai') {
+            return true;
+        }
+        if (!$this->ai_paused_until) {
+            return false;
+        }
+        return $this->ai_paused_until->isFuture()
+            || ($inbound && (
+                $inbound->created_at?->lte($this->ai_paused_until)
+                || $inbound->provider_created_at?->lte($this->ai_paused_until)
+            ));
+    }
 
     public function website(): BelongsTo
     {

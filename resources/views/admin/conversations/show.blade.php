@@ -243,7 +243,7 @@
                                                 @if($isVisitor)
                                                     Visitor
                                                 @elseif($isAgent)
-                                                    {{ $message->user?->name ?? 'Agent' }}
+                                                    {{ data_get($message->payload, 'metadata.source') === 'whatsapp_business_app' ? 'WhatsApp Business App' : ($message->user?->name ?? 'Agent') }}
                                                 @else
                                                     AI Assistant
                                                 @endif
@@ -309,7 +309,14 @@
                         class="border-t border-slate-200 bg-white px-4 py-4 text-center text-sm text-slate-500"
                         @if($conversation->mode !== 'ai') hidden @endif
                     >
-                        The AI assistant is currently handling this conversation.
+                        <span id="mobile-pause-status">{{ $conversation->ai_paused_until?->isFuture() ? 'AI paused until '.$conversation->ai_paused_until->format('Y-m-d H:i') : 'The AI assistant is currently handling this conversation.' }}</span>
+                        @if($conversation->channelConnection?->type === 'whatsapp' && (auth()->user()->isSuperAdmin() || auth()->user()->isTenantAdmin() || auth()->user()->isAgent()))
+                            <form method="POST" action="{{ route('admin.conversations.mobile-pause', $conversation) }}" class="mt-2 flex justify-center gap-3">
+                                @csrf
+                                <button name="action" value="resume" class="rounded-lg border px-3 py-1">Resume AI</button>
+                                <button name="action" value="extend" class="rounded-lg border px-3 py-1">Pause / extend AI</button>
+                            </form>
+                        @endif
                     </div>
 
                     <form
@@ -366,6 +373,17 @@
         const realtimeToken = page.dataset.realtimeToken;
 
         let mode = page.dataset.mode;
+        let mobilePauseUntil = @json($conversation->ai_paused_until?->toIso8601String());
+        function renderMobilePause() {
+            const target = document.getElementById('mobile-pause-status');
+            if (!target) return;
+            const until = mobilePauseUntil ? new Date(mobilePauseUntil) : null;
+            target.textContent = until && until.getTime() > Date.now()
+                ? 'AI paused until ' + until.toLocaleString()
+                : 'The AI assistant is currently handling this conversation.';
+        }
+        renderMobilePause();
+        setInterval(renderMobilePause, 1000);
         let assignedAgentId = page.dataset.assignedAgentId
             ? Number(page.dataset.assignedAgentId)
             : null;
@@ -800,6 +818,10 @@
                      * rendered. messageExists() also protects against duplicate
                      * delivery from the legacy public channel/AJAX response.
                      */
+                    if (event.conversation && Object.prototype.hasOwnProperty.call(event.conversation, 'ai_paused_until')) {
+                        mobilePauseUntil = event.conversation.ai_paused_until;
+                        renderMobilePause();
+                    }
                     if (event.change_type !== 'created') {
                         if (event.message.status === 'failed') showError('A reply could not be sent. Reload to see its status.');
                         return;

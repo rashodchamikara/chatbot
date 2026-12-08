@@ -135,6 +135,9 @@ class ConversationController extends Controller
                 function ($query): void {
                     $query
                         ->with('user')
+                        ->where(function ($query): void {
+                            $query->whereNull('status')->orWhere('status', '!=', 'cancelled');
+                        })
                         ->orderBy('id');
                 },
         ]);
@@ -511,6 +514,28 @@ class ConversationController extends Controller
             'success' => true,
             'mode' => 'ai',
         ]);
+    }
+
+    public function mobilePause(Request $request, Conversation $conversation)
+    {
+        $this->authorizeConversationAccess($request, $conversation);
+        abort_unless($request->user()->isSuperAdmin() || $request->user()->isTenantAdmin() || $request->user()->isAgent(), 403);
+        abort_unless($conversation->channelConnection?->type === 'whatsapp', 404);
+        $data = $request->validate(['action' => ['required', 'in:resume,extend']]);
+        DB::transaction(function () use ($conversation, $data): void {
+            $locked = Conversation::query()->lockForUpdate()->findOrFail($conversation->id);
+            abort_unless($locked->mode === 'ai', 409, 'End the existing live-agent handover separately.');
+            if ($data['action'] === 'resume') {
+                // Preserve a cutoff so queued messages from the pause are not replayed.
+                $locked->ai_paused_until = now();
+            } else {
+                $minutes = max(1, min(1440, (int) data_get($locked->channelConnection->settings, 'human_takeover_minutes', 60)));
+                $base = $locked->ai_paused_until?->isFuture() ? $locked->ai_paused_until : now();
+                $locked->ai_paused_until = $base->copy()->addMinutes($minutes);
+            }
+            $locked->save();
+        });
+        return back();
     }
 
     private function authorizeConversationAccess(

@@ -43,6 +43,8 @@ Route::middleware([
                 Route::put('/{channelConnection}', [WhatsAppConnectionController::class, 'update'])
                     ->name('update');
 
+                Route::put('/{channelConnection}/takeover-settings', [WhatsAppConnectionController::class, 'takeoverSettings'])->name('takeover-settings');
+
                 Route::post('/{channelConnection}/health', [WhatsAppConnectionController::class, 'health'])
                     ->name('health');
 

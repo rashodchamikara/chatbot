@@ -143,8 +143,9 @@ class OmnichannelMessageChanged implements ShouldBroadcastNow
                     (bool) $this->message->is_system,
 
                 'agent_name' =>
-                    $this->message->user?->name
-                    ?? $this->message->senderUser?->name,
+                    data_get($this->message->payload, 'metadata.source') === 'whatsapp_business_app'
+                    ? 'WhatsApp Business App'
+                    : ($this->message->user?->name ?? $this->message->senderUser?->name),
 
                 'message_type' =>
                     $this->message->message_type,
@@ -212,6 +213,7 @@ class OmnichannelMessageChanged implements ShouldBroadcastNow
 
                 'priority' =>
                     $conversation->priority,
+                'ai_paused_until' => $this->formatDate($conversation->ai_paused_until),
 
                 'unread_count' =>
                     (int) $conversation

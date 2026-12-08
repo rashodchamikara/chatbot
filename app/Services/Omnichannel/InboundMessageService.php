@@ -11,6 +11,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MessageAttachment;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
@@ -49,6 +50,7 @@ class InboundMessageService
                             'tenant_id',
                             $data->tenantId
                         )
+                        ->lockForUpdate()
                         ->first();
 
                 if (!$connection) {
@@ -177,10 +179,10 @@ class InboundMessageService
                 */
 
                 $message->direction =
-                    'inbound';
+                    $data->isBusinessAppEcho ? 'outbound' : 'inbound';
 
                 $message->sender_type =
-                    'contact';
+                    $data->isBusinessAppEcho ? 'agent' : 'contact';
 
                 $message->message_type =
                     $data->messageType;
@@ -200,7 +202,20 @@ class InboundMessageService
                 ];
 
                 $message->status =
-                    'received';
+                    $data->isBusinessAppEcho ? 'sent' : 'received';
+
+                $timestamp = (string) ($data->metadata['provider_timestamp'] ?? '');
+                $occurredAt = ctype_digit($timestamp) && strlen($timestamp) <= 10 && (int) $timestamp > 0
+                    ? Carbon::createFromTimestamp((int) $timestamp, config('app.timezone'))
+                    : now();
+                if ($occurredAt->isFuture()) { $occurredAt = now(); }
+                if ($connection->type === 'whatsapp' && ctype_digit($timestamp) && strlen($timestamp) <= 10 && (int) $timestamp > 0) {
+                    $message->provider_created_at = $occurredAt;
+                }
+                if ($data->isBusinessAppEcho) {
+                    $message->provider_created_at = $occurredAt;
+                    $message->sent_at = $occurredAt;
+                }
 
                 $message->is_ai_generated =
                     false;
@@ -217,7 +232,7 @@ class InboundMessageService
                 */
 
                 $message->sender =
-                    'visitor';
+                    $data->isBusinessAppEcho ? 'agent' : 'visitor';
 
             
 
@@ -250,12 +265,28 @@ class InboundMessageService
                 $conversation->last_message_at =
                     $now;
 
-                $conversation->last_inbound_at =
-                    $now;
-
-                $conversation->unread_count =
-                    ((int) $conversation->unread_count)
-                    + 1;
+                if ($data->isBusinessAppEcho) {
+                    // Reload with a row lock before updating pause state.
+                    $conversation = Conversation::query()->lockForUpdate()->findOrFail($conversation->id);
+                    $conversation->last_message_at = $now;
+                    if (!$conversation->first_response_at) {
+                        $conversation->first_response_at = $occurredAt;
+                    }
+                    if (!$conversation->last_human_message_at || $occurredAt->gt($conversation->last_human_message_at)) {
+                        $conversation->last_human_message_at = $occurredAt;
+                        if (data_get($connection->settings, 'human_takeover_enabled', true)) {
+                            $minutes = max(1, min(1440, (int) data_get($connection->settings, 'human_takeover_minutes', 60)));
+                            $until = $occurredAt->copy()->addMinutes($minutes);
+                            // Stale echoes cannot shorten a current pause or revive an expired one.
+                            if ($until->isFuture() && (!$conversation->ai_paused_until || $until->gt($conversation->ai_paused_until))) {
+                                $conversation->ai_paused_until = $until;
+                            }
+                        }
+                    }
+                } else {
+                    $conversation->last_inbound_at = $now;
+                    $conversation->unread_count = ((int) $conversation->unread_count) + 1;
+                }
 
                 $conversation->save();
 

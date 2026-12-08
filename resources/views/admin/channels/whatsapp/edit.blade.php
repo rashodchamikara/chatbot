@@ -174,6 +174,22 @@
                         </form>
                     </section>
 
+                    @if(auth()->user()->isSuperAdmin() || auth()->user()->isTenantAdmin())
+                    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <h2 class="font-semibold">Automatic human takeover</h2>
+                        <p class="mt-2 text-sm text-slate-500">Pause AI after a WhatsApp Business App reply. Each new manual reply extends the pause.</p>
+                        <form method="POST" action="{{ route('admin.channels.whatsapp.takeover-settings', $channelConnection) }}" class="mt-4 space-y-3">
+                            @csrf
+                            @method('PUT')
+                            <input type="hidden" name="human_takeover_enabled" value="0">
+                            <label class="block text-sm"><input type="checkbox" name="human_takeover_enabled" value="1" @checked(old('human_takeover_enabled', data_get($channelConnection->settings, 'human_takeover_enabled', true)))> Enable automatic takeover</label>
+                            <label class="block text-sm">Pause duration (minutes)
+                                <input type="number" name="human_takeover_minutes" min="1" max="1440" required value="{{ old('human_takeover_minutes', data_get($channelConnection->settings, 'human_takeover_minutes', 60)) }}" class="mt-1 block w-full rounded-xl border-slate-300">
+                            </label>
+                            <button class="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Save takeover settings</button>
+                        </form>
+                    </section>
+                    @endif
                     <section class="rounded-2xl border border-blue-200 bg-blue-50 p-5 shadow-sm">
                         <h2 class="text-sm font-semibold text-blue-950">AI training</h2>
                         <p class="mt-2 text-sm leading-6 text-blue-900/80">This number uses <strong>{{ $channelConnection->aiAgent?->name }}</strong>. For WhatsApp-only customers, train it with manual knowledge and uploaded documents.</p>

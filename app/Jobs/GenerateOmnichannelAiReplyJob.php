@@ -102,7 +102,7 @@ class GenerateOmnichannelAiReplyJob implements ShouldQueue, ShouldBeUnique
             return;
         }
 
-        if ($conversation->mode !== 'ai') {
+        if ($conversation->blocksAutomaticReply($inboundMessage)) {
             return;
         }
 
@@ -216,6 +216,9 @@ class GenerateOmnichannelAiReplyJob implements ShouldQueue, ShouldBeUnique
             );
         }
 
+        $conversation->refresh();
+        if ($conversation->blocksAutomaticReply($inboundMessage)) { return; }
+
         try {
             $businessNameOverride = trim((string) (
                 $website?->name
@@ -261,7 +264,7 @@ class GenerateOmnichannelAiReplyJob implements ShouldQueue, ShouldBeUnique
         $conversation->refresh();
 
         if (
-            $conversation->mode !== 'ai'
+            $conversation->blocksAutomaticReply($inboundMessage)
             || $this->alreadyHasAiReply(
                 conversationId: (int) $conversation->id,
                 inboundMessageId: (int) $inboundMessage->id,
@@ -363,6 +366,9 @@ class GenerateOmnichannelAiReplyJob implements ShouldQueue, ShouldBeUnique
         return Message::query()
             ->where('conversation_id', $conversation->id)
             ->where('id', '<', $beforeMessageId)
+            ->where(function ($query): void {
+                $query->whereNull('status')->orWhere('status', '!=', 'cancelled');
+            })
             ->where(function ($query): void {
                 $query->where('is_system', false)
                     ->orWhereNull('is_system');

@@ -17,6 +17,7 @@ class InboundMessageData
         public readonly ?string $text = null,
         public readonly array $attachments = [],
         public readonly array $metadata = [],
+        public readonly bool $isBusinessAppEcho = false,
     ) {
     }
 }

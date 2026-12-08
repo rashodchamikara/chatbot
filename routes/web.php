@@ -50,6 +50,8 @@ Route::middleware([
     Route::get('/admin/conversations/{conversation}', [ConversationController::class, 'show'])
         ->name('admin.conversations.show');
 
+    Route::post('/admin/conversations/{conversation}/mobile-pause', [ConversationController::class, 'mobilePause'])->name('admin.conversations.mobile-pause');
+
     Route::post('/admin/conversations/{conversation}/take', [ConversationController::class, 'take'])
         ->name('admin.conversations.take');
 

@@ -86,6 +86,9 @@ class ProcessWhatsAppWebhookJob implements ShouldQueue
                 );
             }
 
+            // Process echoes first even if a mixed payload lists inbound messages first.
+            app(\App\Services\Omnichannel\WhatsApp\WhatsAppBusinessEchoService::class)->handle($payload);
+
             $processedMessages = 0;
             $aiReplyJobsDispatched = 0;
             $matchedConnectionIds = [];
@@ -124,8 +127,12 @@ class ProcessWhatsAppWebhookJob implements ShouldQueue
 
                     if (
                         ($change['field'] ?? null)
-                        !== 'messages'
+                        !== 'messages' && ($change['field'] ?? null) !== 'smb_message_echoes'
                     ) {
+                        continue;
+                    }
+
+                    if (($change['field'] ?? null) === 'smb_message_echoes' && $wabaId === '') {
                         continue;
                     }
 
@@ -235,6 +242,10 @@ class ProcessWhatsAppWebhookJob implements ShouldQueue
                          * The AI job itself checks conversation mode, so no AI
                          * reply is sent after a human takes over.
                          */
+                        if ($messageData->isBusinessAppEcho) {
+                            continue;
+                        }
+
                         GenerateOmnichannelAiReplyJob::dispatch(
                             (int) $inboundMessage->id
                         );
