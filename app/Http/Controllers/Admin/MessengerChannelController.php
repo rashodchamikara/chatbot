@@ -45,6 +45,15 @@ class MessengerChannelController extends Controller
         $agents = $tenantId ? AiAgent::where('tenant_id', $tenantId)->orderBy('name')->get() : collect();
         return view('admin.channels.facebook.connect', compact('tenants', 'tenantId', 'agents'));
     }
+    public function assistants(Request $request)
+    {
+        $tenantId = $this->tenant($request);
+        $agents = AiAgent::where('tenant_id', $tenantId)
+            ->orderBy('name')->get(['id', 'name']);
+
+        return response()->json(['tenant_id' => $tenantId, 'agents' => $agents])
+            ->header('Cache-Control', 'private, no-store');
+    }
     public function start(Request $request)
     {
         $tenant = $this->tenant($request);
