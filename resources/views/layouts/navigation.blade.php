@@ -24,7 +24,7 @@
     }
 @endphp
 <aside class="cn-sidebar" aria-label="Workspace navigation">
-    <a class="cn-brand" href="{{ route('dashboard') }}"><span class="cn-brand-mark" aria-hidden="true">N</span><span>ChatNivo<small>Customer conversations</small></span></a>
+    <a class="cn-brand" href="{{ route('dashboard') }}"><span class="cn-logo-plate"><img src="{{ asset('branding/chatnivo.webp') }}" alt="ChatNivo.ai"></span></a>
     <div class="cn-context"><span class="cn-eyebrow">{{ $workspaceRole }}</span><strong>{{ $workspaceUser->name }}</strong></div>
     <details class="cn-menu" open>
         <summary>Workspace menu</summary>
@@ -34,7 +34,7 @@
                     @foreach($items as [$routeName, $label, $patterns])
                         @if(Route::has($routeName))
                             <a href="{{ route($routeName) }}" @if(request()->routeIs(...$patterns)) aria-current="page" @endif>
-                                <span>{{ $label }}</span>
+                                <span class="cn-nav-label"><span class="cn-nav-icon" aria-hidden="true">@include('workspace.nav-icon', ['name' => $routeName])</span>{{ $label }}</span>
                                 @if($routeName === 'admin.conversations.index' && ($waitingLiveChatCount ?? 0) > 0)
                                     <span class="cn-count" aria-label="Waiting conversations">{{ $waitingLiveChatCount > 99 ? '99+' : $waitingLiveChatCount }}</span>
                                 @endif
