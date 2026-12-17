@@ -18,7 +18,7 @@
             </div>
             <div class="flex flex-wrap gap-2">
                 @if(Route::has('admin.channels.index'))
-                    <a href="{{ route('admin.channels.index') . '#channel-catalog' }}" class="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700">
+                    <a href="{{ route('admin.channels.index') . '#channel-catalog' }}" class="inline-flex items-center justify-center gap-2 rounded-xl cn-brand-action bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700">
                         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h8M8 14h5m-9 5 2.4-2.4A8 8 0 1 1 20 11a8 8 0 0 1-8 8H4Z"/></svg>
                         Add a channel
                     </a>
@@ -38,13 +38,13 @@
                 @endif
             @endforeach
 
-            <section class="relative overflow-hidden rounded-3xl bg-slate-950 px-6 py-8 text-white shadow-xl sm:px-8">
+            <section class="cn-dashboard-hero relative overflow-hidden rounded-3xl bg-slate-950 px-6 py-8 text-white shadow-xl sm:px-8">
                 <div class="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-blue-500/20 blur-3xl"></div>
                 <div class="relative flex flex-col gap-7 lg:flex-row lg:items-center lg:justify-between">
                     <div class="max-w-2xl">
-                        <p class="text-sm font-semibold text-blue-300">Omnichannel AI workspace</p>
+                        <p class="text-sm font-semibold cn-hero-kicker">Omnichannel AI workspace</p>
                         <h2 class="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Welcome back, {{ auth()->user()->name }}</h2>
-                        <p class="mt-3 text-sm leading-6 text-slate-300 sm:text-base">A website is now one channel, not the foundation of the account. Add a channel directly, train an AI agent with business knowledge, and manage every conversation in the same inbox.</p>
+                        <p class="mt-3 text-sm leading-6 text-slate-300 sm:text-base">Manage your customer conversations, connect channels and train AI assistants from one intelligent workspace.</p>
                     </div>
                     <div class="grid grid-cols-2 gap-3">
                         <div class="rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
@@ -89,7 +89,7 @@
                 </section>
             @endif
 
-            <section class="grid gap-4 sm:grid-cols-2 {{ auth()->user()->isSuperAdmin() ? 'xl:grid-cols-6' : 'xl:grid-cols-5' }}">
+            <section class="cn-kpi-grid grid gap-4 sm:grid-cols-2">
                 @if(auth()->user()->isSuperAdmin())
                     <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-sm font-medium text-slate-500">Tenants</p><p class="mt-2 text-2xl font-semibold text-slate-900">{{ number_format($totalTenants) }}</p></article>
                 @endif
@@ -100,6 +100,19 @@
                 <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-sm font-medium text-slate-500">Website chat</p><p class="mt-2 text-2xl font-semibold text-slate-900">{{ number_format($totalWebsites) }}</p><p class="mt-1 text-xs text-slate-400">Website channels</p></article>
             </section>
 
+            <div class="cn-overview-grid">
+                <section class="cn-panel"><h2>Workspace performance</h2><p>Current totals across your accessible workspace.</p>
+                @foreach([['Active channels', $activeChannels, $totalChannels], ['Qualified leads', $qualifiedLeads, $totalLeads]] as [$metric, $part, $total])
+                    @php($percent = $total > 0 ? min(100, max(0, (int) round($part / $total * 100))) : 0)
+                    <div class="cn-metric"><div><strong>{{ $metric }}</strong><span>{{ number_format($part) }} / {{ number_format($total) }}</span></div><div class="cn-meter" role="progressbar" aria-label="{{ $metric }}" aria-valuenow="{{ $percent }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ $percent }}%"></span></div><small>{{ $total > 0 ? $percent . '%' : 'No records yet' }}</small></div>
+                @endforeach</section>
+                <section class="cn-panel"><h2>Quick actions</h2><p>Jump directly into your daily operations.</p><div class="cn-action-grid">
+                @foreach([['admin.channels.index','Connect a channel'],['admin.ai-agents.index','Manage AI assistants'],['admin.knowledge-hub.index','Train your AI'],['admin.conversations.index','Open inbox'],['admin.leads.index','Review leads']] as [$actionRoute,$actionLabel])
+                    @if(Route::has($actionRoute))<a href="{{ route($actionRoute) }}">@include('workspace.nav-icon', ['name'=>$actionRoute])<span>{{ $actionLabel }}</span><span aria-hidden="true">→</span></a>@endif
+                @endforeach
+                @if($workspaceSuper && Route::has('admin.system.users.index'))<a href="{{ route('admin.system.users.index') }}">@include('workspace.nav-icon', ['name'=>'admin.system.users.index'])<span>Users &amp; tenants</span><span aria-hidden="true">→</span></a>@endif
+                </div></section>
+            </div>
             <div class="grid gap-6 xl:grid-cols-3">
                 <section class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm xl:col-span-2">
                     <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4 sm:px-6">

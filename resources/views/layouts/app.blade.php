@@ -15,6 +15,8 @@
         @vite(['resources/css/app.css', 'resources/js/app.js'])
         @include('workspace.styles')
         @stack('styles')
+        <link rel="stylesheet" href="{{ asset('branding/chatnivo.css') }}?v=1">
+        <link rel="icon" type="image/webp" href="{{ asset('branding/chatnivo.webp') }}">
     </head>
     <body class="font-sans antialiased cn-shell">
         <a class="cn-skip" href="#workspace-main">Skip to content</a>
