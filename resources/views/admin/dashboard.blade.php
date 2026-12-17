@@ -103,7 +103,9 @@
             <div class="cn-overview-grid">
                 <section class="cn-panel"><h2>Workspace performance</h2><p>Current totals across your accessible workspace.</p>
                 @foreach([['Active channels', $activeChannels, $totalChannels], ['Qualified leads', $qualifiedLeads, $totalLeads]] as [$metric, $part, $total])
-                    @php($percent = $total > 0 ? min(100, max(0, (int) round($part / $total * 100))) : 0)
+                    @php
+                        $percent = $total > 0 ? min(100, max(0, (int) round($part / $total * 100))) : 0;
+                    @endphp
                     <div class="cn-metric"><div><strong>{{ $metric }}</strong><span>{{ number_format($part) }} / {{ number_format($total) }}</span></div><div class="cn-meter" role="progressbar" aria-label="{{ $metric }}" aria-valuenow="{{ $percent }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ $percent }}%"></span></div><small>{{ $total > 0 ? $percent . '%' : 'No records yet' }}</small></div>
                 @endforeach</section>
                 <section class="cn-panel"><h2>Quick actions</h2><p>Jump directly into your daily operations.</p><div class="cn-action-grid">
