@@ -21,6 +21,9 @@
             ['admin.system.users.index', 'Users & tenants', ['admin.system.users.*']],
             ['admin.system.websites.index', 'Website channel oversight', ['admin.system.websites.*']],
         ];
+        $workspaceGroups['Billing & subscriptions'] = [
+            ['admin.system.billing.packages.index', 'Packages', ['admin.system.billing.packages.*']],
+        ];
     }
 @endphp
 <aside class="cn-sidebar" aria-label="Workspace navigation">
