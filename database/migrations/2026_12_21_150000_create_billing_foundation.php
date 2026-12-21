@@ -40,7 +40,10 @@ return new class extends Migration {
             $t->id(); $t->foreignId('package_version_id')->constrained('billing_package_versions')->restrictOnDelete();
             $t->string('feature_key',100); $t->foreign('feature_key')->references('key')->on('billing_features')->restrictOnDelete();
             $t->boolean('enabled')->default(false); $t->unsignedBigInteger('resource_limit')->nullable();
-            $t->unique(['package_version_id','feature_key']);
+            $t->unique(
+                ['package_version_id', 'feature_key'],
+                'billing_pkg_entitlements_version_feature_uq'
+            );
         });
         Schema::create('billing_profiles', function (Blueprint $t) {
             $t->id(); $t->foreignId('tenant_id')->unique()->constrained('tenants')->restrictOnDelete();
