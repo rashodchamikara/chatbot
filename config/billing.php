@@ -1,0 +1,6 @@
+<?php
+return [
+    'metering_enabled' => env('BILLING_METERING_ENABLED', false),
+    'enforcement_enabled' => env('BILLING_ENFORCEMENT_ENABLED', false),
+    'invoicing_enabled' => env('BILLING_INVOICING_ENABLED', false),
+];
