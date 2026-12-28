@@ -148,155 +148,163 @@ class GenerateOmnichannelAiReplyJob implements ShouldQueue, ShouldBeUnique
             return;
         }
 
-        $history = $this->buildHistory(
-            conversation: $conversation,
-            beforeMessageId: (int) $inboundMessage->id,
-        );
-
-        $lead = $conversation->lead;
-        $leadStage = $conversation->lead_stage ?: 'discovery';
-        $nextLeadQuestion = null;
-
+        $meter = app(\App\Services\Billing\UsageMeter::class);
+        $reservation = $meter->reserve($inboundMessage,$conversation);
+        if ($reservation === '') return;
         try {
-            $leadResult = $leadCaptureService->processOmnichannelMessage(
+            $history = $this->buildHistory(
                 conversation: $conversation,
-                message: $messageText,
-                website: $website,
+                beforeMessageId: (int) $inboundMessage->id,
             );
 
-            $lead = $leadResult['lead'] ?? $lead;
-            $leadStage = $leadResult['lead_stage']
-                ?? $conversation->lead_stage
-                ?? 'discovery';
-            $nextLeadQuestion = $leadResult['next_question'] ?? null;
-        } catch (Throwable $exception) {
-            Log::warning(
-                'Omnichannel lead capture failed; AI reply will continue.',
-                [
+            $lead = $conversation->lead;
+            $leadStage = $conversation->lead_stage ?: 'discovery';
+            $nextLeadQuestion = null;
+
+            try {
+                $leadResult = $leadCaptureService->processOmnichannelMessage(
+                    conversation: $conversation,
+                    message: $messageText,
+                    website: $website,
+                );
+
+                $lead = $leadResult['lead'] ?? $lead;
+                $leadStage = $leadResult['lead_stage']
+                    ?? $conversation->lead_stage
+                    ?? 'discovery';
+                $nextLeadQuestion = $leadResult['next_question'] ?? null;
+            } catch (Throwable $exception) {
+                Log::warning(
+                    'Omnichannel lead capture failed; AI reply will continue.',
+                    [
+                        'tenant_id' => $conversation->tenant_id,
+                        'ai_agent_id' => $agent->id,
+                        'channel_connection_id' => $connection->id,
+                        'conversation_id' => $conversation->id,
+                        'error' => $exception->getMessage(),
+                    ]
+                );
+            }
+
+            $knowledgeContext = 'No relevant trained knowledge was found for this question.';
+
+            try {
+                $knowledgeResults = $knowledgeRetriever->retrieveForAgent(
+                    agent: $agent,
+                    question: $messageText,
+                );
+
+                $knowledgeContext = $contextBuilder->build($knowledgeResults);
+
+                Log::info('Omnichannel knowledge retrieval completed.', [
                     'tenant_id' => $conversation->tenant_id,
                     'ai_agent_id' => $agent->id,
                     'channel_connection_id' => $connection->id,
                     'conversation_id' => $conversation->id,
-                    'error' => $exception->getMessage(),
-                ]
+                    'website_id' => $website?->id,
+                    'result_count' => count($knowledgeResults),
+                    'sources' => collect($knowledgeResults)
+                        ->pluck('source_name')
+                        ->filter()
+                        ->unique()
+                        ->take(5)
+                        ->values()
+                        ->all(),
+                ]);
+            } catch (Throwable $exception) {
+                Log::warning(
+                    'Omnichannel knowledge retrieval failed; AI reply will continue.',
+                    [
+                        'tenant_id' => $conversation->tenant_id,
+                        'ai_agent_id' => $agent->id,
+                        'channel_connection_id' => $connection->id,
+                        'conversation_id' => $conversation->id,
+                        'error' => $exception->getMessage(),
+                    ]
+                );
+            }
+
+            $conversation->refresh();
+            if ($conversation->blocksAutomaticReply($inboundMessage)) { return; }
+
+            try {
+                $businessNameOverride = trim((string) (
+                    $website?->name
+                    ?: $website?->domain
+                    ?: data_get($connection->settings, 'verified_name')
+                    ?: ''
+                ));
+
+                $aiText = $brain->analyzeForAgent(
+                    message: $messageText,
+                    agent: $agent,
+                    history: $history,
+                    lead: $lead,
+                    leadStage: $leadStage,
+                    nextLeadQuestion: $nextLeadQuestion,
+                    knowledgeContext: $knowledgeContext,
+                    website: $website,
+                    channelType: $connection->type,
+                    businessNameOverride: $businessNameOverride !== ''
+                        ? $businessNameOverride
+                        : null,
+                );
+            } catch (Throwable $exception) {
+                Log::error(
+                    'Omnichannel AI response generation failed.',
+                    [
+                        'tenant_id' => $conversation->tenant_id,
+                        'ai_agent_id' => $agent->id,
+                        'channel_connection_id' => $connection->id,
+                        'conversation_id' => $conversation->id,
+                        'error' => $exception->getMessage(),
+                    ]
+                );
+                throw $exception;
+            }
+
+            $meter->recordTokens($reservation,$brain->lastUsage());
+            $aiText = trim((string) $aiText);
+
+            if ($aiText === '') {
+                if ($reservation) return;
+                $aiText = 'Sorry, I could not generate a response right now.';
+            }
+
+            $conversation->refresh();
+
+            if (
+                $conversation->blocksAutomaticReply($inboundMessage)
+                || $this->alreadyHasAiReply(
+                    conversationId: (int) $conversation->id,
+                    inboundMessageId: (int) $inboundMessage->id,
+                )
+            ) {
+                return;
+            }
+
+            if ($connection->type === 'facebook' && mb_strlen($aiText) > 2000) {
+                $aiText = mb_substr($aiText, 0, 1999).'…';
+            }
+
+            if (!app(\App\Services\Billing\EntitlementService::class)->channelAllowed((int)$conversation->tenant_id,(string)$connection->type)) return;
+
+            $outboundMessageService->send(
+                conversation: $conversation,
+                body: $aiText,
+                senderType: 'ai',
+                senderUserId: null,
+                isAiGenerated: true,
+                attachments: [],
+                metadata: [
+                    'source' => 'omnichannel_ai',
+                    'channel' => $connection->type,
+                    'in_reply_to_message_id' => (int) $inboundMessage->id,
+                    'in_reply_to_external_message_id' => $inboundMessage->external_message_id,
+                ],
+                billingReservationToken: $reservation,
             );
-        }
-
-        $knowledgeContext = 'No relevant trained knowledge was found for this question.';
-
-        try {
-            $knowledgeResults = $knowledgeRetriever->retrieveForAgent(
-                agent: $agent,
-                question: $messageText,
-            );
-
-            $knowledgeContext = $contextBuilder->build($knowledgeResults);
-
-            Log::info('Omnichannel knowledge retrieval completed.', [
-                'tenant_id' => $conversation->tenant_id,
-                'ai_agent_id' => $agent->id,
-                'channel_connection_id' => $connection->id,
-                'conversation_id' => $conversation->id,
-                'website_id' => $website?->id,
-                'result_count' => count($knowledgeResults),
-                'sources' => collect($knowledgeResults)
-                    ->pluck('source_name')
-                    ->filter()
-                    ->unique()
-                    ->take(5)
-                    ->values()
-                    ->all(),
-            ]);
-        } catch (Throwable $exception) {
-            Log::warning(
-                'Omnichannel knowledge retrieval failed; AI reply will continue.',
-                [
-                    'tenant_id' => $conversation->tenant_id,
-                    'ai_agent_id' => $agent->id,
-                    'channel_connection_id' => $connection->id,
-                    'conversation_id' => $conversation->id,
-                    'error' => $exception->getMessage(),
-                ]
-            );
-        }
-
-        $conversation->refresh();
-        if ($conversation->blocksAutomaticReply($inboundMessage)) { return; }
-
-        try {
-            $businessNameOverride = trim((string) (
-                $website?->name
-                ?: $website?->domain
-                ?: data_get($connection->settings, 'verified_name')
-                ?: ''
-            ));
-
-            $aiText = $brain->analyzeForAgent(
-                message: $messageText,
-                agent: $agent,
-                history: $history,
-                lead: $lead,
-                leadStage: $leadStage,
-                nextLeadQuestion: $nextLeadQuestion,
-                knowledgeContext: $knowledgeContext,
-                website: $website,
-                channelType: $connection->type,
-                businessNameOverride: $businessNameOverride !== ''
-                    ? $businessNameOverride
-                    : null,
-            );
-        } catch (Throwable $exception) {
-            Log::error(
-                'Omnichannel AI response generation failed.',
-                [
-                    'tenant_id' => $conversation->tenant_id,
-                    'ai_agent_id' => $agent->id,
-                    'channel_connection_id' => $connection->id,
-                    'conversation_id' => $conversation->id,
-                    'error' => $exception->getMessage(),
-                ]
-            );
-            throw $exception;
-        }
-
-        $aiText = trim((string) $aiText);
-
-        if ($aiText === '') {
-            $aiText = 'Sorry, I could not generate a response right now.';
-        }
-
-        $conversation->refresh();
-
-        if (
-            $conversation->blocksAutomaticReply($inboundMessage)
-            || $this->alreadyHasAiReply(
-                conversationId: (int) $conversation->id,
-                inboundMessageId: (int) $inboundMessage->id,
-            )
-        ) {
-            return;
-        }
-
-        if ($connection->type === 'facebook' && mb_strlen($aiText) > 2000) {
-            $aiText = mb_substr($aiText, 0, 1999).'…';
-        }
-
-        if (!app(\App\Services\Billing\EntitlementService::class)->channelAllowed((int)$conversation->tenant_id,(string)$connection->type)) return;
-
-        $outboundMessageService->send(
-            conversation: $conversation,
-            body: $aiText,
-            senderType: 'ai',
-            senderUserId: null,
-            isAiGenerated: true,
-            attachments: [],
-            metadata: [
-                'source' => 'omnichannel_ai',
-                'channel' => $connection->type,
-                'in_reply_to_message_id' => (int) $inboundMessage->id,
-                'in_reply_to_external_message_id' => $inboundMessage->external_message_id,
-            ],
-        );
+        } finally { $meter->finish($reservation,'release_held','Generation ended before dispatch'); }
     }
 
     private function resolveOptionalWebsite(

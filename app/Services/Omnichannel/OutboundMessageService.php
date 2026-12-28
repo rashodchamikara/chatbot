@@ -29,6 +29,7 @@ class OutboundMessageService
         array $attachments = [],
         array $metadata = [],
         ?string $replyToExternalId = null,
+        ?string $billingReservationToken = null,
     ): Message {
         if (!$conversation->channel_connection_id) {
             throw new RuntimeException(
@@ -86,6 +87,15 @@ class OutboundMessageService
             );
         }
 
+        $meter = app(\App\Services\Billing\UsageMeter::class);
+        $automatic = $isAiGenerated || $senderType === 'ai';
+        if ($automatic && $meter->enabled() && !$billingReservationToken) {
+            throw new RuntimeException('AI reply requires a billing reservation.');
+        }
+        if (!$automatic && $billingReservationToken) {
+            throw new RuntimeException('Non-AI messages cannot consume AI reservations.');
+        }
+
         $message = DB::transaction(
             function () use (
                 $conversation,
@@ -96,8 +106,9 @@ class OutboundMessageService
                 $isAiGenerated,
                 $attachments,
                 $metadata,
-                $replyToExternalId
+                $replyToExternalId, $billingReservationToken, $meter
             ): Message {
+                if ($billingReservationToken) app(\App\Services\Billing\SubscriptionService::class)->lockTenant((int)$conversation->tenant_id);
                 $message = new Message();
 
                 $message->conversation_id = $conversation->id;
@@ -149,6 +160,7 @@ class OutboundMessageService
                 ];
 
                 $message->save();
+                if ($billingReservationToken) $meter->bind($billingReservationToken,$conversation,$message,(int)($metadata['in_reply_to_message_id']??0));
 
                 return $message;
             }
@@ -178,27 +190,31 @@ class OutboundMessageService
             $this->broadcastMessageChange($message, 'created');
         }
 
+        $providerStarted = false;
         try {
             $adapter = $this->channelManager
                 ->forConnection($connection);
 
-            if ($connection->type === 'whatsapp' && ($isAiGenerated || $senderType === 'ai')) {
+            if ($automatic && ($connection->type === 'whatsapp' || $billingReservationToken)) {
                 $conversation->refresh();
                 $replyId = (int) ($metadata['in_reply_to_message_id'] ?? 0);
                 $inbound = $replyId ? Message::query()->where('conversation_id', $conversation->id)->find($replyId) : null;
                 if ($conversation->blocksAutomaticReply($inbound)) {
                     $message->forceFill(['status' => 'cancelled', 'error_message' => 'AI reply suppressed by human takeover.'])->save();
+                    $meter->finish($billingReservationToken,'released','Human takeover before dispatch');
                     return $message;
                 }
             }
 
             $billing->assertChannel((int)$conversation->tenant_id,(string)$connection->type);
 
+            $providerStarted = true;
             $result = $adapter->send(
                 $connection,
                 $outbound
             );
         } catch (Throwable $exception) {
+            $meter->finish($billingReservationToken,$providerStarted?'uncertain':'released',$providerStarted?'Provider outcome unknown':'Rejected before dispatch');
             $this->markFailedFromException(
                 message: $message,
                 exception: $exception
@@ -208,6 +224,7 @@ class OutboundMessageService
         }
 
         if (!$result instanceof SendResult) {
+            $meter->finish($billingReservationToken,'uncertain','Invalid provider result');
             $exception = new RuntimeException(
                 'Channel adapter returned an invalid send result.'
             );
@@ -221,6 +238,13 @@ class OutboundMessageService
         }
 
         if (!$result->successful) {
+            // A failed adapter result may represent a timeout after provider acceptance.
+            $preflight = in_array($result->errorCode,[
+                'connection_unavailable','recipient_mismatch','human_handoff','messenger_window_closed','unsupported_message','missing_token',
+                'invalid_channel_type','invalid_whatsapp_provider','whatsapp_connection_inactive','unsupported_message_type','attachments_not_supported',
+                'invalid_recipient','empty_message_body','website_missing_local_message_id','website_message_not_found','connection_mismatch','conversation_not_found'
+            ],true);
+            $meter->finish($billingReservationToken,$preflight?'released':'uncertain',$preflight?'Adapter preflight rejection':'Unconfirmed provider failure');
             $this->markFailedFromResult(
                 message: $message,
                 result: $result
@@ -236,11 +260,17 @@ class OutboundMessageService
             function () use (
                 $message,
                 $conversation,
-                $result
+                $result, $meter, $billingReservationToken
             ): void {
                 $status = trim($result->status) !== ''
                     ? $result->status
                     : 'sent';
+
+                if ($billingReservationToken) {
+                    $meter->finish($billingReservationToken,
+                        in_array($status,['sent','delivered','read'],true)?'confirmed':'uncertain',
+                        'Provider accepted outbound reply');
+                }
 
                 $message->external_message_id =
                     $result->externalMessageId;

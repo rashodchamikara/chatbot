@@ -289,6 +289,9 @@ class ChatController extends Controller
             'conversation'
         );
 
+        if ((int)$visitorMessage->conversation_id !== (int)$conversation->id) {
+            return response()->json(['success'=>false,'message'=>'Message context mismatch.'],409);
+        }
         $conversation =
             $visitorMessage->conversation;
 
@@ -362,269 +365,296 @@ class ChatController extends Controller
         |--------------------------------------------------------------------------
         */
 
-        $leadResult =
-            $leadCaptureService
-                ->processMessage(
-                    $website,
-                    $conversation,
-                    $validated['message']
-                );
-
-        $lead =
-            $leadResult['lead']
-            ?? null;
-
-        $leadStage =
-            $leadResult['lead_stage']
-            ?? $conversation->lead_stage
-            ?? 'discovery';
-
-        $nextLeadQuestion =
-            $leadResult['next_question']
-            ?? null;
-
-        /*
-        |--------------------------------------------------------------------------
-        | Knowledge retrieval
-        |--------------------------------------------------------------------------
-        */
-
-        $knowledgeResults = [];
-
-        $knowledgeContext =
-            'No relevant knowledge was found for this question.';
-
+        $meter = app(\App\Services\Billing\UsageMeter::class);
+        $reservation = $meter->reserve($visitorMessage,$conversation);
+        if ($reservation === '') {
+            // Only return a previous confirmed reply from this visitor's conversation.
+            $prior = \Illuminate\Support\Facades\DB::table('billing_ai_reservations')
+                ->where('tenant_id',$conversation->tenant_id)->where('conversation_id',$conversation->id)
+                ->where('inbound_message_id',$visitorMessage->id)->where('state','confirmed')->first();
+            $reply = $prior ? \App\Models\Message::query()->where('conversation_id',$conversation->id)->find($prior->outbound_message_id) : null;
+            if ($reply && in_array($reply->status,['sent','delivered','read'],true)) {
+                return response()->json(['success'=>true,'reply'=>$reply->message,'reply_message'=>$this->formatMessage($reply),
+                    'conversation_id'=>$conversation->id,'conversation_channel'=>$this->conversationChannel($conversation),'mode'=>$conversation->mode?:'ai']);
+            }
+            return response()->json(['success'=>true,'reply'=>null,'reply_message'=>null,'mode'=>$conversation->mode,
+                'conversation_id'=>$conversation->id,'conversation_channel'=>$this->conversationChannel($conversation),
+                'message'=>'Message received. An automatic reply is currently unavailable.']);
+        }
         try {
-            $knowledgeResults =
-                $this
-                    ->knowledgeRetriever
-                    ->retrieve(
+            $leadResult =
+                $leadCaptureService
+                    ->processMessage(
                         $website,
+                        $conversation,
                         $validated['message']
                     );
 
-            $knowledgeContext =
-                $this
-                    ->contextBuilder
-                    ->build(
-                        $knowledgeResults
-                    );
-        } catch (Throwable $exception) {
+            $lead =
+                $leadResult['lead']
+                ?? null;
+
+            $leadStage =
+                $leadResult['lead_stage']
+                ?? $conversation->lead_stage
+                ?? 'discovery';
+
+            $nextLeadQuestion =
+                $leadResult['next_question']
+                ?? null;
+
             /*
-             * Chat should continue even when knowledge retrieval fails.
-             */
-            Log::error(
-                'Knowledge retrieval failed.',
-                [
-                    'website_id' =>
-                        $website->id,
+            |--------------------------------------------------------------------------
+            | Knowledge retrieval
+            |--------------------------------------------------------------------------
+            */
 
-                    'conversation_id' =>
-                        $conversation->id,
+            $knowledgeResults = [];
 
-                    'error' =>
-                        $exception->getMessage(),
-                ]
-            );
-        }
+            $knowledgeContext =
+                'No relevant knowledge was found for this question.';
 
-        /*
-        |--------------------------------------------------------------------------
-        | Generate AI response
-        |--------------------------------------------------------------------------
-        */
+            try {
+                $knowledgeResults =
+                    $this
+                        ->knowledgeRetriever
+                        ->retrieve(
+                            $website,
+                            $validated['message']
+                        );
 
-        try {
-            $aiText =
-                $brain->analyze(
-                    $validated['message'],
-                    $website,
-                    $history,
-                    $lead,
-                    $leadStage,
-                    $nextLeadQuestion,
-                    $knowledgeContext
-                );
-        } catch (Throwable $exception) {
-            Log::error(
-                'AI response generation failed.',
-                [
-                    'website_id' =>
-                        $website->id,
+                $knowledgeContext =
+                    $this
+                        ->contextBuilder
+                        ->build(
+                            $knowledgeResults
+                        );
+            } catch (Throwable $exception) {
+                /*
+                 * Chat should continue even when knowledge retrieval fails.
+                 */
+                Log::error(
+                    'Knowledge retrieval failed.',
+                    [
+                        'website_id' =>
+                            $website->id,
 
-                    'conversation_id' =>
-                        $conversation->id,
+                        'conversation_id' =>
+                            $conversation->id,
 
-                    'error' =>
-                        $exception->getMessage(),
-                ]
-            );
-
-            return response()->json([
-                'success' =>
-                    false,
-
-                'message' =>
-                    'The AI assistant could not generate a response right now.',
-
-                'conversation_id' =>
-                    $conversation->id,
-
-                'conversation_channel' =>
-                    $this->conversationChannel(
-                        $conversation
-                    ),
-            ], 500);
-        }
-
-        $aiText =
-            trim(
-                (string)
-                $aiText
-            );
-
-        if ($aiText === '') {
-            $aiText =
-                'Sorry, I could not generate a response right now.';
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Persist and deliver AI response
-        |--------------------------------------------------------------------------
-        |
-        | AI replies now use the COMMON OutboundMessageService.
-        |
-        | WebsiteAdapter handles delivery through the existing Reverb
-        | ConversationMessageCreated event.
-        |--------------------------------------------------------------------------
-        */
-
-        try {
-            $aiMessage =
-                $this
-                    ->outboundMessageService
-                    ->send(
-                        conversation:
-                            $conversation,
-
-                        body:
-                            $aiText,
-
-                        senderType:
-                            'ai',
-
-                        senderUserId:
-                            null,
-
-                        isAiGenerated:
-                            true,
-
-                        attachments:
-                            [],
-
-                        metadata: [
-                            'source' =>
-                                'website_ai',
-                        ],
-                    );
-        } catch (Throwable $exception) {
-            Log::error(
-                'Website AI outbound delivery failed.',
-                [
-                    'website_id' =>
-                        $website->id,
-
-                    'conversation_id' =>
-                        $conversation->id,
-
-                    'error' =>
-                        $exception->getMessage(),
-                ]
-            );
-
-            return response()->json([
-                'success' =>
-                    false,
-
-                'message' =>
-                    'The AI response could not be delivered.',
-
-                'conversation_id' =>
-                    $conversation->id,
-
-                'conversation_channel' =>
-                    $this->conversationChannel(
-                        $conversation
-                    ),
-            ], 500);
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Return response expected by existing widget
-        |--------------------------------------------------------------------------
-        */
-
-        return response()->json([
-            'success' =>
-                true,
-
-            'reply' =>
-                $aiMessage->message,
-
-            'reply_message' =>
-                $this->formatMessage(
-                    $aiMessage
-                ),
-
-            'mode' =>
-                $conversation->mode
-                ?: 'ai',
-
-            'conversation_id' =>
-                $conversation->id,
-
-            'conversation_channel' =>
-                $this->conversationChannel(
-                    $conversation
-                ),
-
-            'lead' =>
-                $lead
-                    ? [
-                        'id' =>
-                            $lead->id,
-
-                        'name' =>
-                            $lead->name,
-
-                        'email' =>
-                            $lead->email,
-
-                        'phone' =>
-                            $lead->phone,
-
-                        'country' =>
-                            $lead->country,
-
-                        'preferred_contact_time' =>
-                            $lead->preferred_contact_time,
-
-                        'product_interest' =>
-                            $lead->product_interest,
-
-                        'lead_score' =>
-                            $lead->lead_score,
-
-                        'status' =>
-                            $lead->status,
+                        'error' =>
+                            $exception->getMessage(),
                     ]
-                    : null,
+                );
+            }
 
-            'lead_stage' =>
-                $leadStage,
-        ]);
+            /*
+            |--------------------------------------------------------------------------
+            | Generate AI response
+            |--------------------------------------------------------------------------
+            */
+
+            try {
+                $aiText =
+                    $brain->analyze(
+                        $validated['message'],
+                        $website,
+                        $history,
+                        $lead,
+                        $leadStage,
+                        $nextLeadQuestion,
+                        $knowledgeContext
+                    );
+            } catch (Throwable $exception) {
+                Log::error(
+                    'AI response generation failed.',
+                    [
+                        'website_id' =>
+                            $website->id,
+
+                        'conversation_id' =>
+                            $conversation->id,
+
+                        'error' =>
+                            $exception->getMessage(),
+                    ]
+                );
+
+                return response()->json([
+                    'success' =>
+                        false,
+
+                    'message' =>
+                        'The AI assistant could not generate a response right now.',
+
+                    'conversation_id' =>
+                        $conversation->id,
+
+                    'conversation_channel' =>
+                        $this->conversationChannel(
+                            $conversation
+                        ),
+                ], 500);
+            }
+
+            $meter->recordTokens($reservation,$brain->lastUsage());
+            $aiText =
+                trim(
+                    (string)
+                    $aiText
+                );
+
+            if ($aiText === '') {
+                if ($reservation) return response()->json(['success'=>false,'message'=>'The AI assistant could not generate a response right now.'],503);
+                $aiText =
+                    'Sorry, I could not generate a response right now.';
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            | Persist and deliver AI response
+            |--------------------------------------------------------------------------
+            |
+            | AI replies now use the COMMON OutboundMessageService.
+            |
+            | WebsiteAdapter handles delivery through the existing Reverb
+            | ConversationMessageCreated event.
+            |--------------------------------------------------------------------------
+            */
+
+            try {
+                $aiMessage =
+                    $this
+                        ->outboundMessageService
+                        ->send(
+                            conversation:
+                                $conversation,
+
+                            body:
+                                $aiText,
+
+                            senderType:
+                                'ai',
+
+                            senderUserId:
+                                null,
+
+                            isAiGenerated:
+                                true,
+
+                            attachments:
+                                [],
+
+                            metadata: [
+                                'source' =>
+                                    'website_ai',
+                                'in_reply_to_message_id' => (int)$visitorMessage->id,
+                            ],
+                            billingReservationToken: $reservation,
+                        );
+            } catch (Throwable $exception) {
+                Log::error(
+                    'Website AI outbound delivery failed.',
+                    [
+                        'website_id' =>
+                            $website->id,
+
+                        'conversation_id' =>
+                            $conversation->id,
+
+                        'error' =>
+                            $exception->getMessage(),
+                    ]
+                );
+
+                return response()->json([
+                    'success' =>
+                        false,
+
+                    'message' =>
+                        'The AI response could not be delivered.',
+
+                    'conversation_id' =>
+                        $conversation->id,
+
+                    'conversation_channel' =>
+                        $this->conversationChannel(
+                            $conversation
+                        ),
+                ], 500);
+            }
+
+            if ($aiMessage->status === 'cancelled') {
+                return response()->json(['success'=>true,'reply'=>null,'reply_message'=>null,'mode'=>$conversation->fresh()->mode,
+                    'conversation_id'=>$conversation->id,'conversation_channel'=>$this->conversationChannel($conversation)]);
+            }
+
+            /*
+            |--------------------------------------------------------------------------
+            | Return response expected by existing widget
+            |--------------------------------------------------------------------------
+            */
+
+            return response()->json([
+                'success' =>
+                    true,
+
+                'reply' =>
+                    $aiMessage->message,
+
+                'reply_message' =>
+                    $this->formatMessage(
+                        $aiMessage
+                    ),
+
+                'mode' =>
+                    $conversation->mode
+                    ?: 'ai',
+
+                'conversation_id' =>
+                    $conversation->id,
+
+                'conversation_channel' =>
+                    $this->conversationChannel(
+                        $conversation
+                    ),
+
+                'lead' =>
+                    $lead
+                        ? [
+                            'id' =>
+                                $lead->id,
+
+                            'name' =>
+                                $lead->name,
+
+                            'email' =>
+                                $lead->email,
+
+                            'phone' =>
+                                $lead->phone,
+
+                            'country' =>
+                                $lead->country,
+
+                            'preferred_contact_time' =>
+                                $lead->preferred_contact_time,
+
+                            'product_interest' =>
+                                $lead->product_interest,
+
+                            'lead_score' =>
+                                $lead->lead_score,
+
+                            'status' =>
+                                $lead->status,
+                        ]
+                        : null,
+
+                'lead_stage' =>
+                    $leadStage,
+            ]);
+        } finally { $meter->finish($reservation,'release_held','Generation ended before dispatch'); }
     }
 
     /**
