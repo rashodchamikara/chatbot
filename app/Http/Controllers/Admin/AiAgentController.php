@@ -34,6 +34,25 @@ class AiAgentController extends Controller
         return view('admin.ai-agents.index', compact('agents'));
     }
 
+    public function create(Request $request)
+    {
+        $user=$request->user();
+        abort_unless($user->isSuperAdmin() || $user->isTenantAdmin(),403);
+        $tenants=$user->isSuperAdmin()?\App\Models\Tenant::orderBy('name')->get():collect();
+        return view('admin.ai-agents.create',compact('tenants'));
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $user=$request->user();
+        abort_unless($user->isSuperAdmin() || $user->isTenantAdmin(),403);
+        $data=$request->validate(['name'=>'required|string|max:191','default_language'=>'required|string|max:20','instructions'=>'nullable|string|max:20000','tenant_id'=>$user->isSuperAdmin()?'required|integer|exists:tenants,id':'nullable|integer']);
+        $tenantId=$user->isSuperAdmin()?(int)$data['tenant_id']:(int)$user->tenant_id;
+        abort_unless($tenantId>0,403);
+        $agent=AiAgent::create(['tenant_id'=>$tenantId,'name'=>trim($data['name']),'status'=>'active','default_language'=>$data['default_language'],'instructions'=>$data['instructions']??null,'is_default'=>false,'model_settings'=>[],'handover_settings'=>['enabled'=>false],'business_hours'=>[]]);
+        return redirect()->route('admin.ai-agents.edit',$agent)->with('success','AI assistant created.');
+    }
+
     public function edit(Request $request, AiAgent $aiAgent)
     {
         $this->authorizeAgentAccess($request, $aiAgent);

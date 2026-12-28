@@ -41,6 +41,7 @@ class MetaEmbeddedSignupService
         $this->assertEmbeddedSignupConfigured();
 
         $tenant = Tenant::query()->findOrFail($tenantId);
+        app(\App\Services\Billing\EntitlementService::class)->assertChannel($tenantId,'whatsapp');
 
         $authorizationCode = trim($authorizationCode);
         $businessAccountId = trim($businessAccountId);
@@ -90,16 +91,19 @@ class MetaEmbeddedSignupService
         }
 
         $providerData = array_merge($wabaPhone, $phone);
-        $agent = $this->resolveAgent($tenant);
-
-        $connection = $this->createOrReuseConnection(
-            tenantId: $tenant->id,
-            agent: $agent,
-            businessAccountId: $businessAccountId,
-            phoneNumberId: $phoneNumberId,
-            requestedName: $connectionName,
-            providerData: $providerData,
-        );
+        $connection = DB::transaction(function () use ($tenant,$businessAccountId,$phoneNumberId,$connectionName,$providerData) {
+            if (config('billing.enforcement_enabled')) app(\App\Services\Billing\SubscriptionService::class)->lockTenant((int)$tenant->id);
+            $agent = $this->resolveAgent($tenant);
+    
+            return $this->createOrReuseConnection(
+                tenantId: $tenant->id,
+                agent: $agent,
+                businessAccountId: $businessAccountId,
+                phoneNumberId: $phoneNumberId,
+                requestedName: $connectionName,
+                providerData: $providerData,
+            );
+        });
 
         $existingCredentials = is_array($connection->credentials)
             ? $connection->credentials
@@ -203,6 +207,7 @@ class MetaEmbeddedSignupService
 
     private function provision(ChannelConnection $connection, string $accessToken): void
     {
+        app(\App\Services\Billing\EntitlementService::class)->assertChannel((int)$connection->tenant_id,'whatsapp');
         $phoneId = trim((string) $connection->external_sender_id);
         $settings = is_array($connection->settings) ? $connection->settings : [];
         $credentials = is_array($connection->credentials) ? $connection->credentials : [];

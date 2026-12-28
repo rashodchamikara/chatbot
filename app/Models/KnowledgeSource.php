@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class KnowledgeSource extends Model
 {
+    use \App\Models\Concerns\EnforcesBillingEntitlements;
+
     use SoftDeletes;
 
     protected $fillable = [

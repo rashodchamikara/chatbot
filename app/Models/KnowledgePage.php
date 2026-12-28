@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class KnowledgePage extends Model
 {
+    use \App\Models\Concerns\EnforcesBillingEntitlements;
+
     use HasFactory;
 
     protected $fillable = [

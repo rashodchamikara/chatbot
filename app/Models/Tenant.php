@@ -10,6 +10,16 @@ class Tenant extends Model
 {
     use HasFactory;
 
+    public function save(array $options = [])
+    {
+        if ($this->exists || !config('billing.auto_assign_new_tenants')) return parent::save($options);
+        return $this->getConnection()->transaction(function () use ($options) {
+            $saved = parent::save($options);
+            if ($saved) app(\App\Services\Billing\SubscriptionService::class)->initializeNewTenant((int)$this->id);
+            return $saved;
+        });
+    }
+
     protected $fillable = [
         'name',
         'company_name',

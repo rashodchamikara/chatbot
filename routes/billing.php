@@ -16,3 +16,18 @@ Route::middleware(['auth','verified','active.user','super.admin'])
         Route::post('/{package}/versions/{version}/publish', [PackageController::class,'publish'])->whereNumber(['package','version'])->name('publish');
         Route::post('/{package}/archive', [PackageController::class,'archive'])->whereNumber('package')->name('archive');
     });
+
+Route::middleware(['auth','verified','active.user','super.admin'])
+    ->prefix('admin/system/billing/subscriptions')->name('admin.system.billing.subscriptions.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\Admin\Billing\SubscriptionController::class,'index'])->name('index');
+        Route::get('/{tenant}', [\App\Http\Controllers\Admin\Billing\SubscriptionController::class,'show'])->whereNumber('tenant')->name('show');
+        Route::post('/{tenant}/assign', [\App\Http\Controllers\Admin\Billing\SubscriptionController::class,'assign'])->whereNumber('tenant')->name('assign');
+        Route::post('/{tenant}/status', [\App\Http\Controllers\Admin\Billing\SubscriptionController::class,'status'])->whereNumber('tenant')->name('status');
+        Route::post('/{tenant}/override', [\App\Http\Controllers\Admin\Billing\SubscriptionController::class,'override'])->whereNumber('tenant')->name('override');
+    });
+Route::middleware(['auth','verified','active.user'])->get('/admin/billing/subscription',[\App\Http\Controllers\Admin\Billing\SubscriptionController::class,'own'])->name('admin.billing.subscription.show');
+
+Route::middleware(['auth','verified','active.user'])->group(function () {
+    Route::get('/admin/ai-agents/create',[\App\Http\Controllers\Admin\AiAgentController::class,'create'])->name('admin.ai-agents.create');
+    Route::post('/admin/ai-agents',[\App\Http\Controllers\Admin\AiAgentController::class,'store'])->name('admin.ai-agents.store');
+});

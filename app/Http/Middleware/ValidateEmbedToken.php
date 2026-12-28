@@ -30,6 +30,11 @@ class ValidateEmbedToken
             ], 403);
         }
 
+        $billing = app(\App\Services\Billing\EntitlementService::class);
+        if (!$billing->channelAllowed((int)$website->tenant_id, 'website')) {
+            return response()->json(['message'=>'This chat service is currently unavailable.'], 403);
+        }
+
         // if ($website->verify_domain) {
 
         //     $origin = $request->header('Origin');

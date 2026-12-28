@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AiAgent extends Model
 {
+    use \App\Models\Concerns\EnforcesBillingEntitlements;
+
     protected $fillable = [
         'tenant_id',
         'name',
