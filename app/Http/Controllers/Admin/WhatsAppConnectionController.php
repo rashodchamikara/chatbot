@@ -77,21 +77,25 @@ class WhatsAppConnectionController extends Controller
          * Reuse the tenant's first active AI agent or create one automatically.
          * This deliberately does not depend on a website or an is_default column.
          */
-        $agent = $this->resolveAgent($tenantId);
-
-        $connection = ChannelConnection::query()->create([
-            'tenant_id' => $tenantId,
-            'ai_agent_id' => $agent->id,
-            'website_id' => null,
-            'type' => 'whatsapp',
-            'provider' => 'meta',
-            'name' => trim($validated['name']),
-            'status' => 'pending',
-            'webhook_key' => (string) Str::ulid(),
-            'settings' => [
-                'setup_method' => 'manual_api_credentials',
-            ],
-        ]);
+        app(\App\Services\Billing\EntitlementService::class)->assertChannel($tenantId,'whatsapp');
+        $connection = \Illuminate\Support\Facades\DB::transaction(function () use ($tenantId,$validated) {
+            if (config('billing.enforcement_enabled')) app(\App\Services\Billing\SubscriptionService::class)->lockTenant($tenantId);
+            $agent = $this->resolveAgent($tenantId);
+    
+            return ChannelConnection::query()->create([
+                'tenant_id' => $tenantId,
+                'ai_agent_id' => $agent->id,
+                'website_id' => null,
+                'type' => 'whatsapp',
+                'provider' => 'meta',
+                'name' => trim($validated['name']),
+                'status' => 'pending',
+                'webhook_key' => (string) Str::ulid(),
+                'settings' => [
+                    'setup_method' => 'manual_api_credentials',
+                ],
+            ]);
+        });
 
         try {
             $connection = $configService->configure(

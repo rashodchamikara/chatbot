@@ -41,7 +41,7 @@ return new class extends Migration {
             $t->string('feature_key',100); $t->foreign('feature_key')->references('key')->on('billing_features')->restrictOnDelete();
             $t->boolean('enabled')->default(false); $t->unsignedBigInteger('resource_limit')->nullable();
             $t->unique(
-                ['package_version_id', 'feature_key'],
+                ['package_version_id', 'feature_key '],
                 'billing_pkg_entitlements_version_feature_uq'
             );
         });

@@ -15,6 +15,7 @@ class AiAgentProvisioningService
             : Tenant::query()->findOrFail($tenant);
 
         return DB::transaction(function () use ($tenantModel): AiAgent {
+            if (config('billing.enforcement_enabled')) app(\App\Services\Billing\SubscriptionService::class)->lockTenant((int)$tenantModel->id);
             $default = AiAgent::query()
                 ->where('tenant_id', $tenantModel->id)
                 ->where('is_default', true)

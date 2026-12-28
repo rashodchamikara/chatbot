@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class User extends Authenticatable
 {
+    use \App\Models\Concerns\EnforcesBillingEntitlements;
+
     use HasFactory,  Notifiable;
     use SoftDeletes;
 

@@ -5,6 +5,9 @@
                 <h1 class="text-xl font-semibold tracking-tight text-slate-900">AI assistants</h1>
                 <p class="mt-1 text-sm text-slate-500">Manage the AI identity and instructions used by your connected channels.</p>
             </div>
+            @if(auth()->user()->isSuperAdmin() || auth()->user()->isTenantAdmin())
+                <a href="{{ route('admin.ai-agents.create') }}" class="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white">Create AI assistant</a>
+            @endif
             @if(Route::has('admin.knowledge-hub.index'))
                 <a href="{{ route('admin.knowledge-hub.index') }}" class="inline-flex items-center justify-center rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">
                     Train AI knowledge

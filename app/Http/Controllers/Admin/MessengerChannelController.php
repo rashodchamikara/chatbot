@@ -57,6 +57,7 @@ class MessengerChannelController extends Controller
     public function start(Request $request)
     {
         $tenant = $this->tenant($request);
+        app(\App\Services\Billing\EntitlementService::class)->assertChannel($tenant,'facebook');
         abort_unless(config('messenger.enabled') && config('messenger.app_id') && config('messenger.app_secret'), 503, 'Messenger is not configured yet.');
         $data = $request->validate(['ai_agent_id' => ['required', 'integer']]);
         $agent = AiAgent::where('tenant_id', $tenant)->findOrFail($data['ai_agent_id']);

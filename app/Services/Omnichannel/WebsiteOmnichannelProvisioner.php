@@ -44,6 +44,8 @@ class WebsiteOmnichannelProvisioner
                 |
                 */
 
+                if (config('billing.enforcement_enabled')) app(\App\Services\Billing\SubscriptionService::class)->lockTenant((int)$website->tenant_id);
+
                 $website =
                     Website::withTrashed()
                         ->whereKey(

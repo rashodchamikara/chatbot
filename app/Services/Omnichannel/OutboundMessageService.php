@@ -61,6 +61,9 @@ class OutboundMessageService
             );
         }
 
+        $billing = app(\App\Services\Billing\EntitlementService::class);
+        $billing->assertChannel((int)$conversation->tenant_id,(string)$connection->type);
+
         $identity = ContactIdentity::query()
             ->where('tenant_id', $conversation->tenant_id)
             ->where('contact_id', $conversation->contact_id)
@@ -188,6 +191,8 @@ class OutboundMessageService
                     return $message;
                 }
             }
+
+            $billing->assertChannel((int)$conversation->tenant_id,(string)$connection->type);
 
             $result = $adapter->send(
                 $connection,

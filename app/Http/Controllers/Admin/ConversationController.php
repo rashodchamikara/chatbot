@@ -157,6 +157,8 @@ class ConversationController extends Controller
             $conversation
         );
 
+        app(\App\Services\Billing\EntitlementService::class)->assertFeature((int)$conversation->tenant_id,'human_takeover');
+
         $user =
             $request->user();
 

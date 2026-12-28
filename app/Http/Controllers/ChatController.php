@@ -731,6 +731,7 @@ class ChatController extends Controller
                     : null,
 
             'live_agent_available' =>
+                app(\App\Services\Billing\EntitlementService::class)->allows((int)$website->tenant_id,'human_takeover') &&
                 $agentAvailability
                     ->hasOnlineAgent(
                         $website
@@ -907,6 +908,10 @@ class ChatController extends Controller
                 'message' =>
                     'Website could not be resolved.',
             ], 404);
+        }
+
+        if (!app(\App\Services\Billing\EntitlementService::class)->allows((int)$website->tenant_id,'human_takeover')) {
+            return response()->json(['message'=>'Live-agent requests are unavailable.','available'=>false],403);
         }
 
         if (

@@ -36,11 +36,15 @@ class RegisteredUserController extends Controller
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
 
-        $user = User::create([
+        $user = \Illuminate\Support\Facades\DB::transaction(function () use ($request) {
+            $tenant = config('billing.auto_assign_new_tenants') ? \App\Models\Tenant::create(['name' => $request->name]) : null;
+            return User::create([
+            ...($tenant ? ['tenant_id'=>$tenant->id,'role'=>User::ROLE_TENANT_ADMIN] : []),
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
-        ]);
+            ]);
+        });
 
         event(new Registered($user));
 

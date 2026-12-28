@@ -12,6 +12,8 @@ use Illuminate\Support\Str;
 
 class Website extends Model
 {
+    use \App\Models\Concerns\EnforcesBillingEntitlements;
+
     use HasFactory;
     use SoftDeletes;
 

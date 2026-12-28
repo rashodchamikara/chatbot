@@ -121,6 +121,10 @@ class GenerateOmnichannelAiReplyJob implements ShouldQueue, ShouldBeUnique
             );
         }
 
+        if (!app(\App\Services\Billing\EntitlementService::class)->channelAllowed((int)$conversation->tenant_id,(string)$connection->type)) {
+            return; // Entitlement denied: retain inbound history, no generation or retry.
+        }
+
         $website = $this->resolveOptionalWebsite(
             $conversation,
             $connection->website_id
@@ -276,6 +280,8 @@ class GenerateOmnichannelAiReplyJob implements ShouldQueue, ShouldBeUnique
         if ($connection->type === 'facebook' && mb_strlen($aiText) > 2000) {
             $aiText = mb_substr($aiText, 0, 1999).'…';
         }
+
+        if (!app(\App\Services\Billing\EntitlementService::class)->channelAllowed((int)$conversation->tenant_id,(string)$connection->type)) return;
 
         $outboundMessageService->send(
             conversation: $conversation,
