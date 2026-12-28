@@ -159,7 +159,7 @@ class WebsiteAdapter implements ChannelAdapter
                 'website:'
                 . $connection->id
                 . ':'
-                . $clientMessageId;
+                . 'v2:' . hash('sha256', json_encode([$visitorId,$clientMessageId], JSON_THROW_ON_ERROR));
         } else {
             $externalMessageId =
                 'website:'

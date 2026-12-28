@@ -24,10 +24,12 @@
         $workspaceGroups['Billing & subscriptions'] = [
             ['admin.system.billing.packages.index', 'Packages', ['admin.system.billing.packages.*']],
             ['admin.system.billing.subscriptions.index', 'Subscriptions', ['admin.system.billing.subscriptions.*']],
+            ['admin.system.billing.usage.index', 'AI usage', ['admin.system.billing.usage.*']],
         ];
     } elseif ($workspaceUser->isTenantAdmin()) {
         $workspaceGroups['Billing & subscriptions'] = [
             ['admin.billing.subscription.show', 'My subscription', ['admin.billing.subscription.*']],
+            ['admin.billing.usage.index', 'My AI usage', ['admin.billing.usage.*']],
         ];
     }
 @endphp

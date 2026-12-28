@@ -9,6 +9,10 @@ use OpenAI\Laravel\Facades\OpenAI;
 
 class SalesBrainService
 {
+    private array $usage = [];
+
+    public function lastUsage(): array { return $this->usage; }
+
     public function __construct(
         protected KnowledgeSearchService $knowledgeSearch
     ) {
@@ -199,6 +203,7 @@ PROMPT;
             ->values()
             ->toArray();
 
+        $this->usage = [];
         $response = OpenAI::responses()->create([
             'model' => 'gpt-4.1-mini',
             'input' => array_merge(
@@ -218,6 +223,14 @@ PROMPT;
             ),
         ]);
 
+        $raw = method_exists($response,'toArray') ? $response->toArray() : [];
+        $read = static fn ($value) => is_int($value) && $value >= 0 ? $value : null;
+        $this->usage = [
+            'model' => $raw['model'] ?? ($response->model ?? 'gpt-4.1-mini'),
+            'input_tokens' => $read(data_get($raw,'usage.input_tokens') ?? data_get($response,'usage.inputTokens')),
+            'output_tokens' => $read(data_get($raw,'usage.output_tokens') ?? data_get($response,'usage.outputTokens')),
+            'cached_input_tokens' => $read(data_get($raw,'usage.input_tokens_details.cached_tokens') ?? data_get($response,'usage.inputTokensDetails.cachedTokens')),
+        ];
         return $response->output[0]->content[0]->text ?? '';
     }
 

@@ -31,3 +31,8 @@ Route::middleware(['auth','verified','active.user'])->group(function () {
     Route::get('/admin/ai-agents/create',[\App\Http\Controllers\Admin\AiAgentController::class,'create'])->name('admin.ai-agents.create');
     Route::post('/admin/ai-agents',[\App\Http\Controllers\Admin\AiAgentController::class,'store'])->name('admin.ai-agents.store');
 });
+
+Route::middleware(['auth','verified','active.user','super.admin'])
+    ->get('/admin/system/billing/usage',[\App\Http\Controllers\Admin\Billing\UsageController::class,'index'])->name('admin.system.billing.usage.index');
+Route::middleware(['auth','verified','active.user'])
+    ->get('/admin/billing/usage',[\App\Http\Controllers\Admin\Billing\UsageController::class,'own'])->name('admin.billing.usage.index');
